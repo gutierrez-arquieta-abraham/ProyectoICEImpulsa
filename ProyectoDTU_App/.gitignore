@@ -1,0 +1,13 @@
+# Credenciales: nunca al repositorio
+config.py
+local.properties
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/.kotlin/
+*.iml
+.DS_Store
+__pycache__/

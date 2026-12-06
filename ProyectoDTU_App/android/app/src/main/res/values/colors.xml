@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="agua">#FF1C7293</color>
+    <color name="agua_clara">#FF5BC0BE</color>
+    <color name="azul_noche">#FF0B3C5D</color>
+    <color name="fondo_tanque">#FFEEF5F8</color>
+    <color name="led_apagado">#FFC9D6DE</color>
+    <color name="led_encendido">#FF2E7D32</color>
+    <color name="alerta_baja">#FFF28C28</color>
+    <color name="alerta_alta">#FFB00020</color>
+    <color name="normal">#FF2E7D32</color>
+</resources>

@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">ProyectoDTU</string>
+    <string name="tab_tanque">Tanque</string>
+    <string name="tab_carro">Carro</string>
+    <string name="tab_ruta">Ruta</string>
+    <string name="tab_historial">Historial</string>
+    <string name="ajustes">Conexión</string>
+    <string name="ip_tanque">IP del ESP32 del tanque</string>
+    <string name="ip_carro">IP del ESP32 del carro</string>
+    <string name="guardar">Guardar</string>
+    <string name="cancelar">Cancelar</string>
+    <string name="silenciar">Silenciar alarma</string>
+    <string name="reactivar">Reactivar alarma</string>
+    <string name="probar_buzzer">Probar buzzer</string>
+    <string name="probar_leds">Probar LEDs</string>
+    <string name="adelante">Adelante</string>
+    <string name="atras">Atrás</string>
+    <string name="izquierda">Izquierda</string>
+    <string name="derecha">Derecha</string>
+    <string name="alto">Alto</string>
+    <string name="riego">Bomba de riego</string>
+    <string name="ruta_ayuda">Toca el mapa para agregar puntos. Toca un punto para cambiar su tiempo de riego.</string>
+    <string name="deshacer">Deshacer</string>
+    <string name="limpiar">Limpiar</string>
+    <string name="guardar_json">Guardar .json</string>
+    <string name="abrir_json">Abrir .json</string>
+    <string name="enviar">Enviar al carro</string>
+    <string name="iniciar">Iniciar</string>
+    <string name="detener">Detener</string>
+    <string name="borrar_historial">Borrar historial</string>
+</resources>

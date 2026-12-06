@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_tanque" android:icon="@drawable/ic_tanque" android:title="@string/tab_tanque" />
+    <item android:id="@+id/nav_carro" android:icon="@drawable/ic_carro" android:title="@string/tab_carro" />
+    <item android:id="@+id/nav_ruta" android:icon="@drawable/ic_ruta" android:title="@string/tab_ruta" />
+    <item android:id="@+id/nav_historial" android:icon="@drawable/ic_historial" android:title="@string/tab_historial" />
+</menu>

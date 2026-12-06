@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/txt_estado_carro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+        <GridLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:columnCount="3"
+            android:rowCount="3">
+
+            <Space android:layout_width="96dp" android:layout_height="96dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_adelante"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:text="@string/adelante"
+                android:textSize="12sp" />
+
+            <Space android:layout_width="96dp" android:layout_height="96dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_izquierda"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:text="@string/izquierda"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_alto"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:text="@string/alto"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_derecha"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:text="@string/derecha"
+                android:textSize="12sp" />
+
+            <Space android:layout_width="96dp" android:layout_height="96dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_atras"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:text="@string/atras"
+                android:textSize="12sp" />
+
+            <Space android:layout_width="96dp" android:layout_height="96dp" />
+        </GridLayout>
+
+        <TextView
+            android:id="@+id/txt_velocidad"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/slider_velocidad"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:stepSize="5"
+            android:value="70"
+            android:valueFrom="30"
+            android:valueTo="100" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switch_riego"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/riego" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Mantén presionada una flecha para moverte. Al soltarla, el carro se detiene."
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+    </LinearLayout>
+</ScrollView>
