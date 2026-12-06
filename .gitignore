@@ -1,0 +1,4 @@
+# Credenciales: nunca al repositorio
+config.py
+local.properties
+__pycache__/
