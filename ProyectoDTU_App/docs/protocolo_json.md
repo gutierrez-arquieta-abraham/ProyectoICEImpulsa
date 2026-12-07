@@ -129,3 +129,37 @@ Cada orden es un solo carácter:
 - `GET /api/estado` incluye `"ble_conectado": true|false` cuando el Wi-Fi también está activo.
 - Pines (iguales al código del carrito del equipo): L298N ENA 25, IN1 26, IN2 27, IN3 14, IN4 12, ENB 13; claxon GPIO 4; bomba GPIO 16. El RX del GPS pasó al GPIO 34.
 - Por Wi-Fi el claxon es `POST /api/claxon` con `{"encendido": true|false}`.
+
+## Servidor DTU (consulta desde cualquier red)
+
+Los ESP32 mandan su `GET /api/estado` al servidor `https://geomb.duckdns.org` (puerto 443) y la app lo lee
+cuando el teléfono no está en la misma red Wi-Fi. Todo lo local (Wi-Fi en la misma red y Bluetooth) sigue
+igual; si el servidor no está configurado o no responde, nada cambia.
+
+| Método y ruta | Quién | Uso |
+|---|---|---|
+| `POST /api/dtu/<id>` | ESP32 `tanque` / `carro` | guarda su estado (objeto JSON, máx. 8 KB) |
+| `GET /api/dtu/<id>/ultimo` | `app` o el mismo ESP32 | última lectura + `edad_s` |
+| `GET /api/dtu/<id>/historial?limite=100&desde=<epoch>` | `app` o el mismo ESP32 | lecturas guardadas |
+| `GET /api/dtu/estado` | `app` | última hora de cada dispositivo |
+
+### Claves y firma
+
+- Una clave por firmante en el servidor (`DTU_CLAVE_TANQUE`, `DTU_CLAVE_CARRO`, `DTU_CLAVE_APP`), 64 hex.
+  `deploy_backend.sh` (repo `metrobus_app`) las crea si faltan y las imprime al final; volver a desplegar no las cambia.
+- Cada ESP32 solo puede escribir y leer lo suyo; la clave `app` solo lee.
+- La clave **nunca viaja**: cada petición lleva
+  `X-DTU-Id`, `X-DTU-Ts` (hora UNIX), `X-DTU-Nonce` (hex al azar) y
+  `X-DTU-Firma = hex(HMAC-SHA256(clave, METODO\nRUTA\nTS\nNONCE\nSHA256hex(cuerpo)))`.
+  El servidor rechaza firmas de más de 5 minutos o repetidas.
+- El ESP32 verifica el certificado del servidor con las raíces de Let's Encrypt (ISRG Root X1/X2) incluidas en
+  `firmware/comun/nube.py` (requiere MicroPython ≥ 1.23). La app usa HTTPS con las raíces del sistema.
+
+### Configuración
+
+- ESP32: en `config.py` pon `NUBE_CLAVE = "<DTU_CLAVE_TANQUE o DTU_CLAVE_CARRO>"` y sube `nube.py`.
+  El tanque manda cada 60 s y al cambiar la alerta; el carro cada 30 s, nunca mientras lo manejas
+  (en ruta se detiene ~2 s mientras envía y sigue solo).
+- App: en `local.properties` agrega `DTU_CLAVE_APP=<clave>` y recompila. En Tanque y Carro, si no alcanza al
+  ESP32 por la red local, muestra el último dato del servidor con la leyenda "Vía servidor · dato de hace …".
+- Ninguna clave va en GitHub (`config.py` y `local.properties` están en `.gitignore`).

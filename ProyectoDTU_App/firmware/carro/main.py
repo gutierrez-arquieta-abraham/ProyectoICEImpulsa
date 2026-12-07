@@ -3,7 +3,7 @@
 # y seguimiento de rutas recibidas como objetos JSON desde la app Android.
 # Proyecto DTU / ICE Impulsa
 #
-# Sube al ESP32 del carro: main.py, config.py, wifi.py, servidor_http.py y ble_uart.py
+# Sube al ESP32 del carro: main.py, config.py, wifi.py, servidor_http.py, ble_uart.py y nube.py
 #
 # Hardware supuesto (cambia los pines en config.py):
 #   - Puente H L298N para dos motores DC (tracción diferencial)
@@ -40,6 +40,11 @@ try:
     from ble_uart import BLEUART
 except ImportError:
     BLEUART = None
+
+try:
+    from nube import Nube
+except ImportError:
+    Nube = None
 
 try:
     import config
@@ -342,7 +347,7 @@ class ControladorCarro:
     TIEMPO_HOMBRE_MUERTO_MS = 1000      # sin órdenes de la app por 1 s -> se detiene
 
     def __init__(self, traccion, bomba, gps, brujula, navegador, wifi=None, servidor=None, ble=None,
-                 claxon=None):
+                 claxon=None, nube=None):
         self.traccion = traccion
         self.bomba = bomba
         self.gps = gps
@@ -352,6 +357,7 @@ class ControladorCarro:
         self.servidor = servidor
         self.ble = ble
         self.claxon = claxon
+        self.nube = nube
         self.ultima_orden_manual = 0
         self.en_manual = False
         self.manual_ble = False          # por BLE no aplica el hombre muerto (protocolo f/b/l/r/s)
@@ -501,6 +507,19 @@ class ControladorCarro:
             self.traccion.alto()
             self.en_manual = self.manual_ble = False
 
+    # ---------------- servidor DTU ----------------
+    def _enviar_nube(self):
+        """Manda el estado al servidor cada NUBE_INTERVALO_S. El envío por HTTPS tarda 1-3 s,
+        así que nunca se hace mientras se maneja a mano; en ruta se frena el carro durante el
+        envío y Navegador.paso() lo reanuda solo en la siguiente vuelta del ciclo."""
+        if self.nube is None or self.wifi is None or self.en_manual:
+            return
+        if not self.nube.toca_enviar(ticks_ms()):
+            return
+        if self.nav.activo:
+            self.traccion.alto()
+        self.nube.quizas_enviar(lambda: self.api_estado(None)[1], self.wifi.wlan.isconnected())
+
     # ---------------- ciclo principal ----------------
     def iniciar(self):
         while True:
@@ -517,6 +536,7 @@ class ControladorCarro:
             self.nav.paso()
             if self.wifi is not None and not self.nav.activo:
                 self.wifi.asegurar_conexion()
+            self._enviar_nube()
             sleep(0.05)
 
 
@@ -542,7 +562,16 @@ if __name__ == "__main__":
             servidor = ServidorHTTP(80)
             print("En la app, IP del carro:", wifi.ip())
 
-    carro = ControladorCarro(traccion, bomba, gps, brujula, navegador, wifi, servidor, claxon=claxon)
+    nube = None
+    if wifi is not None and getattr(config, "NUBE_CLAVE", "") and Nube is not None:
+        try:
+            nube = Nube(config.NUBE_URL, config.NUBE_ID, config.NUBE_CLAVE,
+                        getattr(config, "NUBE_INTERVALO_S", 30),
+                        getattr(config, "NUBE_EXIGIR_CERTIFICADO", True))
+        except Exception as e:
+            print("Nube desactivada:", e)
+    carro = ControladorCarro(traccion, bomba, gps, brujula, navegador, wifi, servidor, claxon=claxon,
+                             nube=nube)
     if getattr(config, "USAR_BLE", True) and BLEUART is not None:
         nombre = getattr(config, "BLE_NOMBRE", "Carrito_ESP32")
         carro.ble = BLEUART(nombre, al_desconectar=carro.frenar_ble)

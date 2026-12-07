@@ -59,8 +59,12 @@ public class TanqueFragment extends Fragment implements MonitorTanque.Oyente {
     @Override
     public void estado(JSONObject e) {
         if (!isAdded()) return;
-        txtConexion.setText("Conectado a " + MonitorTanque.get(requireContext()).urlBase()
-                + (e.isNull("wifi_rssi") ? "" : " · señal " + e.optInt("wifi_rssi") + " dBm"));
+        if (e.optBoolean("_via_servidor")) {
+            txtConexion.setText(NubeDTU.etiqueta(e));
+        } else {
+            txtConexion.setText("Conectado a " + MonitorTanque.get(requireContext()).urlBase()
+                    + (e.isNull("wifi_rssi") ? "" : " · señal " + e.optInt("wifi_rssi") + " dBm"));
+        }
         String alerta = e.optString("alerta", "SIN_LECTURA");
         silenciado = e.optBoolean("silenciado", false);
         btnSilenciar.setText(silenciado ? R.string.reactivar : R.string.silenciar);

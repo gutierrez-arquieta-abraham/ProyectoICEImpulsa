@@ -2,7 +2,7 @@
 # main.py (tanque) - Medidor de nivel DTU con API local para la app Android
 # Proyecto DTU / ICE Impulsa
 #
-# Sube al ESP32 del tanque: main.py, config.py, wifi.py y servidor_http.py
+# Sube al ESP32 del tanque: main.py, config.py, wifi.py, servidor_http.py y nube.py (opcional)
 #
 # API (puerto 80):
 #   GET  /api/estado   -> nivel, distancia, LEDs, alerta, silenciado, señal
@@ -13,6 +13,11 @@ from machine import Pin, PWM, time_pulse_us
 from time import sleep, sleep_us, ticks_ms, ticks_diff
 from wifi import ConexionWiFi
 from servidor_http import ServidorHTTP
+
+try:
+    from nube import Nube
+except ImportError:
+    Nube = None
 
 try:
     import config
@@ -75,8 +80,23 @@ class SensorAgua:
         return (duracion * 0.0343) / 2
 
 
+def crear_nube():
+    """Cliente del servidor DTU, o None si no está configurado (todo lo local sigue igual)."""
+    clave = getattr(config, "NUBE_CLAVE", "")
+    if not clave or Nube is None:
+        return None
+    try:
+        return Nube(config.NUBE_URL, config.NUBE_ID, clave,
+                    getattr(config, "NUBE_INTERVALO_S", 60),
+                    getattr(config, "NUBE_EXIGIR_CERTIFICADO", True))
+    except Exception as e:
+        print("Nube desactivada:", e)
+        return None
+
+
 class ControladorAgua:
-    def __init__(self, sensor, leds, buzzer, distancia_vacio, distancia_lleno, wifi=None, servidor=None):
+    def __init__(self, sensor, leds, buzzer, distancia_vacio, distancia_lleno, wifi=None, servidor=None,
+                 nube=None):
         self.sensor = sensor
         self.leds = leds
         self.buzzer = buzzer
@@ -84,6 +104,7 @@ class ControladorAgua:
         self.distancia_lleno = distancia_lleno
         self.wifi = wifi
         self.servidor = servidor
+        self.nube = nube
         self.silenciado = False
         self.estado = {"distancia_cm": None, "nivel_porcentaje": None,
                        "leds_encendidos": 0, "alerta": "SIN_LECTURA"}
@@ -181,7 +202,12 @@ class ControladorAgua:
                     self.servidor.atender()
                 sleep(0.05)
             if self.wifi is not None:
-                self.wifi.asegurar_conexion()
+                conectado = self.wifi.asegurar_conexion()
+                if self.nube is not None:
+                    # Cada NUBE_INTERVALO_S, y de inmediato si cambió la alerta
+                    cambio = self.estado.get("alerta") != getattr(self, "_alerta_enviada", None)
+                    if self.nube.quizas_enviar(lambda: self.api_estado(None)[1], conectado, forzar=cambio):
+                        self._alerta_enviada = self.estado.get("alerta")
 
 
 if __name__ == "__main__":
@@ -198,5 +224,5 @@ if __name__ == "__main__":
     medidor = ControladorAgua(sensor, leds, buzzer,
                               distancia_vacio=config.DISTANCIA_VACIO,
                               distancia_lleno=config.DISTANCIA_LLENO,
-                              wifi=wifi, servidor=servidor)
+                              wifi=wifi, servidor=servidor, nube=crear_nube())
     medidor.iniciar()

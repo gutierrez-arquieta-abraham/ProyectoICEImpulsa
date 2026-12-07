@@ -42,3 +42,5 @@ ProyectoDTU_App/
 ## Seguridad
 - `config.py` (contraseña del Wi-Fi) y `local.properties` (llave de Maps) están en `.gitignore`.
 - Los ESP32 aceptan órdenes de cualquier equipo en la red local, sin contraseña: úsalos solo en redes de confianza.
+
+4. *(Opcional)* Para ver el tanque y el carro desde cualquier red, configura el servidor DTU: claves en `config.py` (`NUBE_CLAVE`) y en `local.properties` (`DTU_CLAVE_APP`). Ver `docs/protocolo_json.md` → *Servidor DTU*.

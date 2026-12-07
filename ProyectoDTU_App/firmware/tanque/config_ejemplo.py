@@ -6,3 +6,12 @@ PASSWORD = "CONTRASENA_DE_TU_RED"
 # Calibración del tanque (cm medidos desde el sensor hasta el agua)
 DISTANCIA_VACIO = 200
 DISTANCIA_LLENO = 15     # > 2 cm por la zona ciega del HC-SR04
+
+# --- Servidor del Proyecto DTU (consulta desde cualquier red) ---
+# Deja NUBE_CLAVE vacía para no usar el servidor: el control local sigue igual.
+# La clave la imprime deploy_backend.sh al final (DTU_CLAVE_TANQUE). NO la subas a GitHub.
+NUBE_URL = "https://geomb.duckdns.org"
+NUBE_ID = "tanque"
+NUBE_CLAVE = ""
+NUBE_INTERVALO_S = 60          # cada cuántos segundos se manda el estado
+NUBE_EXIGIR_CERTIFICADO = True   # verifica el certificado del servidor (MicroPython >= 1.23)

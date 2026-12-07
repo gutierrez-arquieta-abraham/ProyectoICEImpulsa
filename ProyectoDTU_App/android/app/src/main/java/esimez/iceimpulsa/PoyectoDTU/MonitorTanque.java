@@ -23,6 +23,7 @@ public final class MonitorTanque {
 
     private static final long PERIODO_MS = 2000;
     private static final long GUARDAR_CADA_MS = 10000;
+    private static final long REINTENTAR_LOCAL_MS = 30000;
 
     private static MonitorTanque instancia;
 
@@ -31,6 +32,7 @@ public final class MonitorTanque {
     private final List<Oyente> oyentes = new ArrayList<>();
     private boolean activo;
     private boolean esperando;
+    private long usarServidorHasta;
     private long ultimoGuardado;
     private JSONObject ultimoEstado;
 
@@ -79,21 +81,56 @@ public final class MonitorTanque {
     private void consultar() {
         if (esperando) return;      // no encimar peticiones si el ESP32 tarda
         esperando = true;
+        // Si hace poco no se alcanzó al ESP32 en la red local, se va directo al servidor
+        // y cada 30 s se vuelve a intentar la red local.
+        if (NubeDTU.disponible() && System.currentTimeMillis() < usarServidorHasta) {
+            consultarServidor("sin red local");
+            return;
+        }
         ApiCliente.get(urlBase() + "/api/estado", new ApiCliente.Respuesta() {
             @Override
             public void exito(JSONObject json) {
-                esperando = false;
-                ultimoEstado = json;
-                guardarSiToca(json);
-                for (Oyente o : new ArrayList<>(oyentes)) o.estado(json);
+                usarServidorHasta = 0;
+                entregar(json);
             }
 
             @Override
             public void error(String mensaje) {
-                esperando = false;
-                for (Oyente o : new ArrayList<>(oyentes)) o.sinConexion(mensaje);
+                if (NubeDTU.disponible()) {
+                    usarServidorHasta = System.currentTimeMillis() + REINTENTAR_LOCAL_MS;
+                    consultarServidor(mensaje);
+                } else {
+                    fallo(mensaje);
+                }
             }
         });
+    }
+
+    /** Fuera de la red del ESP32: última lectura que el tanque mandó al servidor DTU. */
+    private void consultarServidor(String motivoLocal) {
+        NubeDTU.ultimo("tanque", new ApiCliente.Respuesta() {
+            @Override
+            public void exito(JSONObject json) {
+                entregar(json);
+            }
+
+            @Override
+            public void error(String mensaje) {
+                fallo(motivoLocal + " · servidor: " + mensaje);
+            }
+        });
+    }
+
+    private void entregar(JSONObject json) {
+        esperando = false;
+        ultimoEstado = json;
+        if (!json.optBoolean("_via_servidor")) guardarSiToca(json);
+        for (Oyente o : new ArrayList<>(oyentes)) o.estado(json);
+    }
+
+    private void fallo(String mensaje) {
+        esperando = false;
+        for (Oyente o : new ArrayList<>(oyentes)) o.sinConexion(mensaje);
     }
 
     private void guardarSiToca(JSONObject json) {

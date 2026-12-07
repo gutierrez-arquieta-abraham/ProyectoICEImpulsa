@@ -37,3 +37,12 @@ BRUJULA_GIRO = 0        # grados para corregir cómo quedó montado el módulo
 
 # --- Navegación ---
 GANANCIA_GIRO = 0.6     # corrección de velocidad por grado de error de rumbo
+
+# --- Servidor del Proyecto DTU (consulta desde cualquier red) ---
+# Deja NUBE_CLAVE vacía para no usar el servidor: el control local sigue igual.
+# La clave la imprime deploy_backend.sh al final (DTU_CLAVE_CARRO). NO la subas a GitHub.
+NUBE_URL = "https://geomb.duckdns.org"
+NUBE_ID = "carro"
+NUBE_CLAVE = ""
+NUBE_INTERVALO_S = 30          # cada cuántos segundos se manda el estado
+NUBE_EXIGIR_CERTIFICADO = True   # verifica el certificado del servidor (MicroPython >= 1.23)

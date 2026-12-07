@@ -277,31 +277,54 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
         ApiCliente.get(url("/api/estado"), new ApiCliente.Respuesta() {
             @Override
             public void exito(JSONObject e) {
-                if (!isAdded() || modoBle) return;
-                JSONObject gps = e.optJSONObject("gps");
-                JSONObject ruta = e.optJSONObject("ruta");
-                StringBuilder sb = new StringBuilder();
-                sb.append("Modo: ").append(e.optString("modo")).append(" · ").append(e.optString("mensaje"));
-                if (gps != null) {
-                    sb.append("\nGPS: ").append(gps.optBoolean("fix") ? "con señal" : "sin señal")
-                            .append(" (").append(gps.optInt("satelites")).append(" satélites)");
-                }
-                if (!e.isNull("rumbo")) sb.append(" · Rumbo: ").append(e.optDouble("rumbo")).append("°");
-                if (ruta != null && ruta.optInt("total_puntos") > 0) {
-                    sb.append("\nRuta: punto ").append(ruta.optInt("punto_actual"))
-                            .append(" de ").append(ruta.optInt("total_puntos"));
-                }
-                txtEstado.setText(sb.toString());
-                actualizandoSwitch = true;
-                switchRiego.setChecked(e.optBoolean("riego"));
-                actualizandoSwitch = false;
+                mostrarEstado(e);
             }
 
             @Override
             public void error(String mensaje) {
-                if (isAdded() && !modoBle) txtEstado.setText("Sin conexión con el carro (" + url("") + ")");
+                if (!isAdded() || modoBle) return;
+                if (!NubeDTU.disponible()) {
+                    txtEstado.setText("Sin conexión con el carro (" + url("") + ")");
+                    return;
+                }
+                // Fuera de la red del carro: último estado que mandó al servidor DTU (solo lectura)
+                NubeDTU.ultimo("carro", new ApiCliente.Respuesta() {
+                    @Override
+                    public void exito(JSONObject e) {
+                        mostrarEstado(e);
+                    }
+
+                    @Override
+                    public void error(String m) {
+                        if (isAdded() && !modoBle) {
+                            txtEstado.setText("Sin conexión con el carro (" + url("") + ") ni con el servidor: " + m);
+                        }
+                    }
+                });
             }
         });
+    }
+
+    private void mostrarEstado(JSONObject e) {
+        if (!isAdded() || modoBle) return;
+        JSONObject gps = e.optJSONObject("gps");
+        JSONObject ruta = e.optJSONObject("ruta");
+        StringBuilder sb = new StringBuilder();
+        sb.append("Modo: ").append(e.optString("modo")).append(" · ").append(e.optString("mensaje"));
+        if (gps != null) {
+            sb.append("\nGPS: ").append(gps.optBoolean("fix") ? "con señal" : "sin señal")
+                    .append(" (").append(gps.optInt("satelites")).append(" satélites)");
+        }
+        if (!e.isNull("rumbo")) sb.append(" · Rumbo: ").append(e.optDouble("rumbo")).append("°");
+        if (ruta != null && ruta.optInt("total_puntos") > 0) {
+            sb.append("\nRuta: punto ").append(ruta.optInt("punto_actual"))
+                    .append(" de ").append(ruta.optInt("total_puntos"));
+        }
+        if (e.optBoolean("_via_servidor")) sb.append("\n").append(NubeDTU.etiqueta(e));
+        txtEstado.setText(sb.toString());
+        actualizandoSwitch = true;
+        switchRiego.setChecked(e.optBoolean("riego"));
+        actualizandoSwitch = false;
     }
 
     private ApiCliente.Respuesta silencioso() {

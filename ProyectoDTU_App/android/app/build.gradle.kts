@@ -27,6 +27,13 @@ android {
         val archivoLocal = rootProject.file("local.properties")
         if (archivoLocal.exists()) archivoLocal.inputStream().use { locales.load(it) }
         manifestPlaceholders["mapsApiKey"] = locales.getProperty("MAPS_API_KEY", "")
+
+        // Servidor del Proyecto DTU (consulta desde cualquier red). La clave de SOLO LECTURA
+        // va en local.properties (no se sube):  DTU_CLAVE_APP=<64 hex que imprime deploy_backend.sh>
+        // Sin clave, la app funciona igual que antes, solo por la red local / Bluetooth.
+        buildConfigField("String", "DTU_NUBE_URL",
+            "\"" + locales.getProperty("DTU_NUBE_URL", "https://geomb.duckdns.org") + "\"")
+        buildConfigField("String", "DTU_CLAVE_APP", "\"" + locales.getProperty("DTU_CLAVE_APP", "") + "\"")
     }
 
     buildTypes {
@@ -35,6 +42,9 @@ android {
                 enable = false
             }
         }
+    }
+    buildFeatures {
+        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
