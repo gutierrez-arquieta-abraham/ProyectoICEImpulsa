@@ -25,6 +25,7 @@ ProyectoDTU_App/
    hecho a partir de `config_ejemplo.py` con tu red Wi-Fi (2.4 GHz).
 2. Al encender, la consola muestra `En la app, IP del tanque: 192.168.x.x` (o del carro).
 3. El carro supone L298N, GPS NEO-6M, brújula QMC5883L y relevador para la bomba; ajusta los pines en `config.py`.
+   Sube también `firmware/comun/ble_uart.py`: el carro se controla por Wi-Fi **o** por Bluetooth LE (`Carrito_ESP32`, protocolo de un carácter `f/b/l/r/s`, `0-9/q`, `p/o`; ver `docs/protocolo_json.md`).
 
 ## App
 1. Abre `android/` en Android Studio.

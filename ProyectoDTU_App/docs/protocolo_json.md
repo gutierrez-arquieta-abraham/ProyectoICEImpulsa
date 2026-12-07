@@ -100,3 +100,30 @@ Sin cuerpo. Iniciar empieza desde el primer punto.
    velocidad diferencial (`GANANCIA_GIRO` en `config.py`).
 4. Al llegar dentro de `tolerancia_m`, riega si toca y pasa al siguiente punto.
 5. Sin señal GPS se detiene y espera; sin brújula detiene la ruta.
+
+## Carro por Bluetooth LE (Carrito_ESP32)
+
+Además de Wi-Fi, el carro anuncia el servicio UART de Nordic con el nombre `Carrito_ESP32`
+(se cambia con `BLE_NOMBRE` en `config.py`). En la pestaña **Carro** de la app elige **Bluetooth** y toca **Conectar**.
+
+| UUID | Uso |
+|---|---|
+| `6E400001-B5A3-F393-E0A9-E50E24DCCA9E` | Servicio UART |
+| `6E400002-B5A3-F393-E0A9-E50E24DCCA9E` | RX: la app escribe las órdenes |
+| `6E400003-B5A3-F393-E0A9-E50E24DCCA9E` | TX: el ESP32 notifica el eco de cada orden |
+
+Cada orden es un solo carácter:
+
+| Carácter | Acción |
+|---|---|
+| `f` / `b` | adelante / atrás |
+| `l` / `r` | giro sobre su eje a la izquierda / derecha |
+| `s` | alto |
+| `0`–`9`, `q` | velocidad: 0, 75, 100, 125, 150, 175, 200, 215, 230, 245, 255 (escala 0–255) |
+| `p` / `o` | bomba de riego encendida / apagada |
+
+- La app manda `f`, `b`, `l` o `r` al presionar una flecha y `s` al soltarla; el slider de velocidad se traduce al carácter más cercano.
+- Por BLE no hay hombre muerto: la orden sigue hasta recibir `s`, pero **si el teléfono se desconecta el carro frena**.
+- Una orden de movimiento por BLE cancela la ruta que se esté siguiendo (igual que `/api/mover`).
+- `GET /api/estado` incluye `"ble_conectado": true|false` cuando el Wi-Fi también está activo.
+- Pines del L298N (iguales al código original del carrito): ENA 25, IN1 26, IN2 27, IN3 14, IN4 12, ENB 13. La bomba pasó al GPIO 4.

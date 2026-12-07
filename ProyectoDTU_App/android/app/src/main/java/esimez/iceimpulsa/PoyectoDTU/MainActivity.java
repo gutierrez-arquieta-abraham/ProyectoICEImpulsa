@@ -102,4 +102,11 @@ public class MainActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.cancelar, null)
                 .show();
     }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        // Al cerrar la app se suelta la conexión Bluetooth con el carro (el firmware lo frena)
+        if (isFinishing()) BleCarro.instancia(this).desconectar();
+    }
 }

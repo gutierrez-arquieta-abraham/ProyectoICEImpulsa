@@ -3,14 +3,22 @@
 SSID = "NOMBRE_DE_TU_RED_2.4GHz"
 PASSWORD = "CONTRASENA_DE_TU_RED"
 
-# --- Puente H L298N ---
-MOTOR_IZQ_EN, MOTOR_IZQ_IN1, MOTOR_IZQ_IN2 = 14, 27, 26
-MOTOR_DER_EN, MOTOR_DER_IN3, MOTOR_DER_IN4 = 32, 25, 33
+# --- Conexiones con la app ---
+USAR_WIFI = True                # control por Wi-Fi (API JSON) y envío de rutas
+USAR_BLE = True                 # control remoto por Bluetooth LE (servicio UART)
+BLE_NOMBRE = "Carrito_ESP32"    # nombre que busca la app
+VELOCIDAD_INICIAL = 200         # 0-255, igual que el código original del carrito
+
+# --- Puente H L298N (mismos pines que el Carrito_ESP32) ---
+MOTOR_IZQ_EN, MOTOR_IZQ_IN1, MOTOR_IZQ_IN2 = 25, 26, 27     # ENA, IN1, IN2
+MOTOR_DER_EN, MOTOR_DER_IN3, MOTOR_DER_IN4 = 13, 14, 12     # ENB, IN3, IN4
+# Ojo: GPIO12 es pin de arranque; si el ESP32 no arranca con el L298N conectado,
+# desconecta IN4 al encender o muévelo a otro pin (p. ej. 33).
 MOTOR_IZQ_INVERTIDO = False     # pon True si ese motor gira al revés
 MOTOR_DER_INVERTIDO = False
 
 # --- Bomba de riego (relevador) ---
-PIN_BOMBA = 13
+PIN_BOMBA = 4                   # antes 13; ahora 13 es ENB del L298N
 BOMBA_ACTIVA_EN_ALTO = False    # muchos módulos de relevador se activan con 0
 
 # --- GPS NEO-6M (TX del GPS -> GPS_RX del ESP32) ---

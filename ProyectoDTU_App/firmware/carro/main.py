@@ -1,9 +1,9 @@
 # -------------------------------------------------------------------------
-# main.py (carro) - Coche de riego: control remoto por Wi-Fi y seguimiento
-# de rutas recibidas como objetos JSON desde la app Android.
+# main.py (carro) - Coche de riego: control remoto por Wi-Fi o Bluetooth (BLE)
+# y seguimiento de rutas recibidas como objetos JSON desde la app Android.
 # Proyecto DTU / ICE Impulsa
 #
-# Sube al ESP32 del carro: main.py, config.py, wifi.py y servidor_http.py
+# Sube al ESP32 del carro: main.py, config.py, wifi.py, servidor_http.py y ble_uart.py
 #
 # Hardware supuesto (cambia los pines en config.py):
 #   - Puente H L298N para dos motores DC (tracción diferencial)
@@ -19,6 +19,12 @@
 #   POST /api/ruta            -> guarda una ruta (ver docs/protocolo_json.md)
 #   POST /api/ruta/iniciar    -> empieza a seguir la ruta desde el primer punto
 #   POST /api/ruta/detener    -> detiene el seguimiento
+#
+# Bluetooth LE (servicio UART, nombre "Carrito_ESP32"), un carácter por orden:
+#   f adelante · b atrás · l izquierda · r derecha · s alto
+#   0-9, q  velocidad (0, 75, 100, 125, 150, 175, 200, 215, 230, 245, 255 de 255)
+#   p bomba encendida · o bomba apagada
+# Por BLE la orden se mantiene hasta recibir "s" o hasta que se desconecta el teléfono.
 # -------------------------------------------------------------------------
 from machine import Pin, PWM, UART, I2C
 from time import sleep, ticks_ms, ticks_diff
@@ -28,11 +34,21 @@ from wifi import ConexionWiFi
 from servidor_http import ServidorHTTP
 
 try:
+    from ble_uart import BLEUART
+except ImportError:
+    BLEUART = None
+
+try:
     import config
 except ImportError:
     raise SystemExit("Falta config.py: copia config_ejemplo.py como config.py y llena tus datos")
 
 ARCHIVO_RUTA = "ruta.json"
+
+# Tabla de velocidades del control BLE (escala 0-255 del Carrito_ESP32)
+VELOCIDADES_BLE = {"0": 0, "1": 75, "2": 100, "3": 125, "4": 150, "5": 175,
+                   "6": 200, "7": 215, "8": 230, "9": 245, "q": 255}
+DIRECCIONES_BLE = {"f": "adelante", "b": "atras", "l": "izquierda", "r": "derecha", "s": "alto"}
 
 
 # =========================================================================
@@ -318,7 +334,7 @@ class Navegador:
 class ControladorCarro:
     TIEMPO_HOMBRE_MUERTO_MS = 1000      # sin órdenes de la app por 1 s -> se detiene
 
-    def __init__(self, traccion, bomba, gps, brujula, navegador, wifi=None, servidor=None):
+    def __init__(self, traccion, bomba, gps, brujula, navegador, wifi=None, servidor=None, ble=None):
         self.traccion = traccion
         self.bomba = bomba
         self.gps = gps
@@ -326,8 +342,12 @@ class ControladorCarro:
         self.nav = navegador
         self.wifi = wifi
         self.servidor = servidor
+        self.ble = ble
         self.ultima_orden_manual = 0
         self.en_manual = False
+        self.manual_ble = False          # por BLE no aplica el hombre muerto (protocolo f/b/l/r/s)
+        self.vel_ble = getattr(config, "VELOCIDAD_INICIAL", 200)   # 0-255
+        self.dir_ble = "alto"
         self._cargar_ruta_guardada()
         if servidor is not None:
             servidor.ruta("GET", "/api/estado", self.api_estado)
@@ -371,6 +391,7 @@ class ControladorCarro:
                      else round(self.nav.dist_siguiente, 1)},
             "riego": self.bomba.encendida,
             "wifi_rssi": self.wifi.rssi() if self.wifi else None,
+            "ble_conectado": bool(self.ble and self.ble.conectado),
         }
 
     def api_mover(self, datos):
@@ -381,6 +402,7 @@ class ControladorCarro:
         if not self.traccion.direccion(datos.get("direccion"), velocidad):
             return 400, {"error": "dirección inválida"}
         self.en_manual = datos.get("direccion") != "alto"
+        self.manual_ble = False
         self.ultima_orden_manual = ticks_ms()
         return 200, {"ok": True}
 
@@ -417,14 +439,49 @@ class ControladorCarro:
         self.en_manual = False
         return 200, {"ok": True}
 
+    # ---------------- Bluetooth LE ----------------
+    def procesar_ble(self, cmd):
+        c = cmd.lower()
+        if c in DIRECCIONES_BLE:
+            if self.nav.activo:
+                self.nav.detener("control manual (BLE)")
+            self.dir_ble = DIRECCIONES_BLE[c]
+            self._aplicar_ble()
+        elif c in VELOCIDADES_BLE:
+            self.vel_ble = VELOCIDADES_BLE[c]
+            if self.dir_ble != "alto":
+                self._aplicar_ble()        # cambia la velocidad sin soltar la flecha
+        elif c == "p":
+            self.bomba.encender()
+        elif c == "o":
+            self.bomba.apagar()
+        else:
+            return                          # ignora \r, \n y caracteres desconocidos
+        self.ble.enviar(c)                  # eco: confirma la orden a la app
+
+    def _aplicar_ble(self):
+        self.traccion.direccion(self.dir_ble, self.vel_ble * 100 // 255)
+        self.en_manual = self.dir_ble != "alto"
+        self.manual_ble = self.en_manual
+
+    def frenar_ble(self):
+        """Se llama al desconectarse el teléfono: el carro no sigue solo."""
+        if self.manual_ble:
+            self.dir_ble = "alto"
+            self.traccion.alto()
+            self.en_manual = self.manual_ble = False
+
     # ---------------- ciclo principal ----------------
     def iniciar(self):
         while True:
             self.gps.actualizar()
             if self.servidor is not None:
                 self.servidor.atender()
+            if self.ble is not None:
+                for cmd in self.ble.leer_comandos():
+                    self.procesar_ble(cmd)
             # Hombre muerto: la app repite la orden mientras se mantiene presionado el botón
-            if self.en_manual and ticks_diff(ticks_ms(), self.ultima_orden_manual) > self.TIEMPO_HOMBRE_MUERTO_MS:
+            if self.en_manual and not self.manual_ble and ticks_diff(ticks_ms(), self.ultima_orden_manual) > self.TIEMPO_HOMBRE_MUERTO_MS:
                 self.traccion.alto()
                 self.en_manual = False
             self.nav.paso()
@@ -444,11 +501,17 @@ if __name__ == "__main__":
                       config.DECLINACION, config.BRUJULA_GIRO)
     navegador = Navegador(traccion, bomba, gps, brujula)
 
-    wifi = ConexionWiFi(config.SSID, config.PASSWORD, nombre_equipo="dtu-carro")
+    wifi = None
     servidor = None
-    if wifi.conectar():
-        servidor = ServidorHTTP(80)
-        print("En la app, IP del carro:", wifi.ip())
+    if getattr(config, "USAR_WIFI", True):
+        wifi = ConexionWiFi(config.SSID, config.PASSWORD, nombre_equipo="dtu-carro")
+        if wifi.conectar():
+            servidor = ServidorHTTP(80)
+            print("En la app, IP del carro:", wifi.ip())
 
     carro = ControladorCarro(traccion, bomba, gps, brujula, navegador, wifi, servidor)
+    if getattr(config, "USAR_BLE", True) and BLEUART is not None:
+        nombre = getattr(config, "BLE_NOMBRE", "Carrito_ESP32")
+        carro.ble = BLEUART(nombre, al_desconectar=carro.frenar_ble)
+        print("BLE listo. Conecta a '%s'." % nombre)
     carro.iniciar()
