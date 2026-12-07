@@ -104,7 +104,7 @@ Sin cuerpo. Iniciar empieza desde el primer punto.
 ## Carro por Bluetooth LE (Carrito_ESP32)
 
 Además de Wi-Fi, el carro anuncia el servicio UART de Nordic con el nombre `Carrito_ESP32`
-(se cambia con `BLE_NOMBRE` en `config.py`). En la pestaña **Carro** de la app elige **Bluetooth** y toca **Conectar**.
+(se cambia con `BLE_NOMBRE` en `config.py`). La app también encuentra `Carrito_ESP32_BLE` (el `Carro/main.py` del equipo), porque ambos usan el mismo protocolo. En la pestaña **Carro** de la app elige **Bluetooth** y toca **Conectar**.
 
 | UUID | Uso |
 |---|---|
@@ -120,10 +120,12 @@ Cada orden es un solo carácter:
 | `l` / `r` | giro sobre su eje a la izquierda / derecha |
 | `s` | alto |
 | `0`–`9`, `q` | velocidad: 0, 75, 100, 125, 150, 175, 200, 215, 230, 245, 255 (escala 0–255) |
-| `p` / `o` | bomba de riego encendida / apagada |
+| `W` / `w` | bomba de riego encendida / apagada (el firmware DTU también acepta `p` / `o`) |
+| `V` / `v` | claxon encendido / apagado |
 
 - La app manda `f`, `b`, `l` o `r` al presionar una flecha y `s` al soltarla; el slider de velocidad se traduce al carácter más cercano.
 - Por BLE no hay hombre muerto: la orden sigue hasta recibir `s`, pero **si el teléfono se desconecta el carro frena**.
 - Una orden de movimiento por BLE cancela la ruta que se esté siguiendo (igual que `/api/mover`).
 - `GET /api/estado` incluye `"ble_conectado": true|false` cuando el Wi-Fi también está activo.
-- Pines del L298N (iguales al código original del carrito): ENA 25, IN1 26, IN2 27, IN3 14, IN4 12, ENB 13. La bomba pasó al GPIO 4.
+- Pines (iguales al código del carrito del equipo): L298N ENA 25, IN1 26, IN2 27, IN3 14, IN4 12, ENB 13; claxon GPIO 4; bomba GPIO 16. El RX del GPS pasó al GPIO 34.
+- Por Wi-Fi el claxon es `POST /api/claxon` con `{"encendido": true|false}`.

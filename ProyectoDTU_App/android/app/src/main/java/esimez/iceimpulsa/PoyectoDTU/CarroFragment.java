@@ -39,7 +39,7 @@ import java.util.Map;
  * el firmware frena si deja de recibirla por 1 s (hombre muerto).
  *
  * Bluetooth (Carrito_ESP32): se manda un carácter al presionar (f, b, l, r) y "s" al
- * soltar; la velocidad se manda como 0-9 / q y la bomba como p / o. Si se pierde la
+ * soltar; la velocidad se manda como 0-9 / q, la bomba como W / w y el claxon como V / v. Si se pierde la
  * conexión BLE el firmware frena el carro.
  */
 public class CarroFragment extends Fragment implements BleCarro.Oyente {
@@ -99,6 +99,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
         configurarFlecha(v.findViewById(R.id.btn_izquierda), "izquierda");
         configurarFlecha(v.findViewById(R.id.btn_derecha), "derecha");
         v.findViewById(R.id.btn_alto).setOnClickListener(b -> soltar());
+        configurarClaxon(v.findViewById(R.id.btn_claxon));
 
         txtVelocidad.setText(String.format(Locale.US, "Velocidad: %d %%", velocidad));
         slider.addOnChangeListener((s, valor, delUsuario) -> {
@@ -136,8 +137,8 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
     private void aplicarModo() {
         btnBle.setVisibility(modoBle ? View.VISIBLE : View.GONE);
         if (modoBle) {
-            estado(ble.estado(), ble.conectado() ? "Conectado a " + BleCarro.NOMBRE + " por Bluetooth"
-                    : "Toca \"Conectar\" para buscar " + BleCarro.NOMBRE);
+            estado(ble.estado(), ble.conectado() ? "Conectado a " + ble.nombreConectado() + " por Bluetooth"
+                    : "Toca \"Conectar\" para buscar el carro por Bluetooth");
         } else {
             txtEstado.setText("Conectando por Wi-Fi…");
         }
@@ -166,6 +167,45 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
             presionar(direccion);
             handler.postDelayed(this::soltar, 500);
         });
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void configurarClaxon(View boton) {
+        boton.setOnTouchListener((v, evento) -> {
+            switch (evento.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    claxon(true);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    claxon(false);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        boton.setOnClickListener(v -> {
+            claxon(true);
+            handler.postDelayed(() -> claxon(false), 400);
+        });
+    }
+
+    /** Claxon: V/v por Bluetooth o POST /api/claxon por Wi-Fi. */
+    private void claxon(boolean encendido) {
+        if (modoBle) {
+            if (encendido) enviarBle('V');
+            else if (ble.conectado()) ble.enviar('v');
+            return;
+        }
+        JSONObject cuerpo = new JSONObject();
+        try {
+            cuerpo.put("encendido", encendido);
+        } catch (JSONException ignorada) {
+            return;
+        }
+        ApiCliente.post(url("/api/claxon"), cuerpo, silencioso());
     }
 
     private void presionar(String direccion) {
@@ -209,7 +249,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
 
     private void riego(boolean encendido) {
         if (modoBle) {
-            if (!enviarBle(encendido ? 'p' : 'o')) {
+            if (!enviarBle(encendido ? 'W' : 'w')) {
                 actualizandoSwitch = true;
                 switchRiego.setChecked(!encendido);
                 actualizandoSwitch = false;
@@ -323,7 +363,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
         btnBle.setText(estado == BleCarro.Estado.DESCONECTADO ? R.string.ble_conectar : R.string.ble_desconectar);
         if (estado == BleCarro.Estado.CONECTADO) {
             enviarVelocidadBle(true);           // sincroniza la velocidad del slider con el carro
-            enviarBle(switchRiego.isChecked() ? 'p' : 'o');
+            enviarBle(switchRiego.isChecked() ? 'W' : 'w');
         }
     }
 

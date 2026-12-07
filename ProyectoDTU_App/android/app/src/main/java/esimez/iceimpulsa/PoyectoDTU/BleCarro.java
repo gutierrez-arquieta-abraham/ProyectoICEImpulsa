@@ -19,14 +19,17 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Conexión Bluetooth LE con el "Carrito_ESP32" (servicio UART de Nordic).
- * La app escribe un carácter por orden en RX: f, b, l, r, s, 0-9, q, p, o.
+ * La app escribe un carácter por orden en RX: f, b, l, r, s, 0-9, q, W/w (bomba), V/v (claxon).
+ * Funciona con firmware/carro/main.py y con Carro/main.py del equipo ("Carrito_ESP32_BLE").
  * El ESP32 responde el mismo carácter por TX (notificación) como confirmación.
  *
  * Los permisos (BLUETOOTH_SCAN/CONNECT o ubicación en Android < 12) los pide
@@ -36,6 +39,7 @@ import java.util.UUID;
 public class BleCarro {
 
     public static final String NOMBRE = "Carrito_ESP32";
+    private static final String[] NOMBRES = {"Carrito_ESP32", "Carrito_ESP32_BLE"};
     private static final UUID SERVICIO = UUID.fromString("6E400001-B5A3-F393-E0A9-E50E24DCCA9E");
     private static final UUID RX = UUID.fromString("6E400002-B5A3-F393-E0A9-E50E24DCCA9E");
     private static final UUID TX = UUID.fromString("6E400003-B5A3-F393-E0A9-E50E24DCCA9E");
@@ -58,6 +62,7 @@ public class BleCarro {
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic rx;
     private Estado estado = Estado.DESCONECTADO;
+    private String nombreConectado = NOMBRE;
 
     private BleCarro(Context contexto) {
         this.contexto = contexto.getApplicationContext();
@@ -72,6 +77,10 @@ public class BleCarro {
     /** La pantalla visible se registra para recibir avisos (null al salir). */
     public void setOyente(Oyente oyente) {
         this.oyente = oyente;
+    }
+
+    public String nombreConectado() {
+        return nombreConectado;
     }
 
     public Estado estado() {
@@ -108,11 +117,13 @@ public class BleCarro {
             avisar(Estado.DESCONECTADO, "No se pudo iniciar la búsqueda BLE");
             return;
         }
-        ScanFilter filtro = new ScanFilter.Builder().setDeviceName(NOMBRE).build();
+        List<ScanFilter> filtros = new ArrayList<>();          // los filtros se combinan con "o"
+        for (String n : NOMBRES) filtros.add(new ScanFilter.Builder().setDeviceName(n).build());
+        filtros.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICIO)).build());
         ScanSettings ajustes = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
         avisar(Estado.BUSCANDO, "Buscando " + NOMBRE + "…");
-        escaner.startScan(Collections.singletonList(filtro), ajustes, busqueda);
+        escaner.startScan(filtros, ajustes, busqueda);
         principal.postDelayed(tiempoAgotado, TIEMPO_BUSQUEDA_MS);
     }
 
@@ -129,7 +140,9 @@ public class BleCarro {
             if (estado != Estado.BUSCANDO) return;
             detenerBusqueda();
             BluetoothDevice disp = resultado.getDevice();
-            avisar(Estado.CONECTANDO, "Conectando con " + NOMBRE + "…");
+            String nombre = resultado.getScanRecord() != null ? resultado.getScanRecord().getDeviceName() : null;
+            nombreConectado = nombre != null ? nombre : NOMBRE;
+            avisar(Estado.CONECTANDO, "Conectando con " + nombreConectado + "…");
             gatt = disp.connectGatt(contexto, false, llamadas, BluetoothDevice.TRANSPORT_LE);
         }
 
@@ -178,7 +191,7 @@ public class BleCarro {
                 BluetoothGattDescriptor d = tx.getDescriptor(CCCD);
                 if (d != null) escribirDescriptor(g, d);
             }
-            avisar(Estado.CONECTADO, "Conectado a " + NOMBRE + " por Bluetooth");
+            avisar(Estado.CONECTADO, "Conectado a " + nombreConectado + " por Bluetooth");
         }
 
         // Android 13+
@@ -217,7 +230,7 @@ public class BleCarro {
         }
     }
 
-    /** Envía una orden de un carácter (f, b, l, r, s, 0-9, q, p, o). */
+    /** Envía una orden de un carácter (f, b, l, r, s, 0-9, q, W, w, V, v). */
     @SuppressWarnings("deprecation")
     public boolean enviar(char comando) {
         BluetoothGatt g = gatt;

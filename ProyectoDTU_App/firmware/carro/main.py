@@ -15,6 +15,7 @@
 #   GET  /api/estado          -> modo, GPS, rumbo, avance de la ruta, riego
 #   POST /api/mover           -> {"direccion": "adelante|atras|izquierda|derecha|alto", "velocidad": 0-100}
 #   POST /api/riego           -> {"encendido": true|false}
+#   POST /api/claxon          -> {"encendido": true|false}
 #   GET  /api/ruta            -> ruta guardada (JSON)
 #   POST /api/ruta            -> guarda una ruta (ver docs/protocolo_json.md)
 #   POST /api/ruta/iniciar    -> empieza a seguir la ruta desde el primer punto
@@ -23,7 +24,9 @@
 # Bluetooth LE (servicio UART, nombre "Carrito_ESP32"), un carácter por orden:
 #   f adelante · b atrás · l izquierda · r derecha · s alto
 #   0-9, q  velocidad (0, 75, 100, 125, 150, 175, 200, 215, 230, 245, 255 de 255)
-#   p bomba encendida · o bomba apagada
+#   W bomba encendida · w bomba apagada   (también p / o)
+#   V claxon encendido · v claxon apagado
+# (mismo protocolo que Carro/main.py del equipo y las apps tipo "BT RC Car")
 # Por BLE la orden se mantiene hasta recibir "s" o hasta que se desconecta el teléfono.
 # -------------------------------------------------------------------------
 from machine import Pin, PWM, UART, I2C
@@ -94,7 +97,8 @@ class Traccion:
         return True
 
 
-class Bomba:
+class Salida:
+    """Relevador o actuador de encendido/apagado (bomba de riego, claxon)."""
     def __init__(self, pin, activo_en_alto=True):
         self.pin = Pin(pin, Pin.OUT)
         self.activo_en_alto = activo_en_alto
@@ -108,6 +112,9 @@ class Bomba:
     def apagar(self):
         self.pin.value(0 if self.activo_en_alto else 1)
         self.encendida = False
+
+
+Bomba = Salida
 
 
 # =========================================================================
@@ -334,7 +341,8 @@ class Navegador:
 class ControladorCarro:
     TIEMPO_HOMBRE_MUERTO_MS = 1000      # sin órdenes de la app por 1 s -> se detiene
 
-    def __init__(self, traccion, bomba, gps, brujula, navegador, wifi=None, servidor=None, ble=None):
+    def __init__(self, traccion, bomba, gps, brujula, navegador, wifi=None, servidor=None, ble=None,
+                 claxon=None):
         self.traccion = traccion
         self.bomba = bomba
         self.gps = gps
@@ -343,6 +351,7 @@ class ControladorCarro:
         self.wifi = wifi
         self.servidor = servidor
         self.ble = ble
+        self.claxon = claxon
         self.ultima_orden_manual = 0
         self.en_manual = False
         self.manual_ble = False          # por BLE no aplica el hombre muerto (protocolo f/b/l/r/s)
@@ -353,6 +362,7 @@ class ControladorCarro:
             servidor.ruta("GET", "/api/estado", self.api_estado)
             servidor.ruta("POST", "/api/mover", self.api_mover)
             servidor.ruta("POST", "/api/riego", self.api_riego)
+            servidor.ruta("POST", "/api/claxon", self.api_claxon)
             servidor.ruta("GET", "/api/ruta", self.api_obtener_ruta)
             servidor.ruta("POST", "/api/ruta", self.api_guardar_ruta)
             servidor.ruta("POST", "/api/ruta/iniciar", self.api_iniciar)
@@ -413,6 +423,15 @@ class ControladorCarro:
             self.bomba.apagar()
         return 200, {"ok": True, "riego": self.bomba.encendida}
 
+    def api_claxon(self, datos):
+        if self.claxon is None:
+            return 404, {"error": "sin claxon (PIN_CLAXON en config.py)"}
+        if (datos or {}).get("encendido"):
+            self.claxon.encender()
+        else:
+            self.claxon.apagar()
+        return 200, {"ok": True, "claxon": self.claxon.encendida}
+
     def api_obtener_ruta(self, _):
         if not self.nav.ruta:
             return 404, {"error": "no hay ruta guardada"}
@@ -441,7 +460,20 @@ class ControladorCarro:
 
     # ---------------- Bluetooth LE ----------------
     def procesar_ble(self, cmd):
-        c = cmd.lower()
+        # V/v y W/w distinguen mayúsculas (encender/apagar); el resto no.
+        if cmd in ("W", "p", "P"):
+            self.bomba.encender()
+        elif cmd in ("w", "o", "O"):
+            self.bomba.apagar()
+        elif cmd in ("V", "v"):
+            if self.claxon is not None:
+                self.claxon.encender() if cmd == "V" else self.claxon.apagar()
+        else:
+            self._mover_ble(cmd.lower())
+            return
+        self.ble.enviar(cmd)
+
+    def _mover_ble(self, c):
         if c in DIRECCIONES_BLE:
             if self.nav.activo:
                 self.nav.detener("control manual (BLE)")
@@ -451,10 +483,6 @@ class ControladorCarro:
             self.vel_ble = VELOCIDADES_BLE[c]
             if self.dir_ble != "alto":
                 self._aplicar_ble()        # cambia la velocidad sin soltar la flecha
-        elif c == "p":
-            self.bomba.encender()
-        elif c == "o":
-            self.bomba.apagar()
         else:
             return                          # ignora \r, \n y caracteres desconocidos
         self.ble.enviar(c)                  # eco: confirma la orden a la app
@@ -466,6 +494,8 @@ class ControladorCarro:
 
     def frenar_ble(self):
         """Se llama al desconectarse el teléfono: el carro no sigue solo."""
+        if self.claxon is not None:
+            self.claxon.apagar()
         if self.manual_ble:
             self.dir_ble = "alto"
             self.traccion.alto()
@@ -494,7 +524,10 @@ if __name__ == "__main__":
     traccion = Traccion(
         Motor(config.MOTOR_IZQ_EN, config.MOTOR_IZQ_IN1, config.MOTOR_IZQ_IN2, config.MOTOR_IZQ_INVERTIDO),
         Motor(config.MOTOR_DER_EN, config.MOTOR_DER_IN3, config.MOTOR_DER_IN4, config.MOTOR_DER_INVERTIDO))
-    bomba = Bomba(config.PIN_BOMBA, config.BOMBA_ACTIVA_EN_ALTO)
+    bomba = Salida(config.PIN_BOMBA, config.BOMBA_ACTIVA_EN_ALTO)
+    claxon = None
+    if getattr(config, "PIN_CLAXON", None) is not None:
+        claxon = Salida(config.PIN_CLAXON, getattr(config, "CLAXON_ACTIVO_EN_ALTO", True))
     gps = GPS(config.GPS_UART, config.GPS_RX, config.GPS_TX, config.GPS_BAUDIOS)
     brujula = Brujula(I2C(0, sda=Pin(config.I2C_SDA), scl=Pin(config.I2C_SCL), freq=400000),
                       config.BRUJULA_OFFSET_X, config.BRUJULA_OFFSET_Y,
@@ -509,7 +542,7 @@ if __name__ == "__main__":
             servidor = ServidorHTTP(80)
             print("En la app, IP del carro:", wifi.ip())
 
-    carro = ControladorCarro(traccion, bomba, gps, brujula, navegador, wifi, servidor)
+    carro = ControladorCarro(traccion, bomba, gps, brujula, navegador, wifi, servidor, claxon=claxon)
     if getattr(config, "USAR_BLE", True) and BLEUART is not None:
         nombre = getattr(config, "BLE_NOMBRE", "Carrito_ESP32")
         carro.ble = BLEUART(nombre, al_desconectar=carro.frenar_ble)

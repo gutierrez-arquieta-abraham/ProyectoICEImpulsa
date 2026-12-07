@@ -6,7 +6,7 @@ PASSWORD = "CONTRASENA_DE_TU_RED"
 # --- Conexiones con la app ---
 USAR_WIFI = True                # control por Wi-Fi (API JSON) y envío de rutas
 USAR_BLE = True                 # control remoto por Bluetooth LE (servicio UART)
-BLE_NOMBRE = "Carrito_ESP32"    # nombre que busca la app
+BLE_NOMBRE = "Carrito_ESP32"    # la app busca "Carrito_ESP32" o "Carrito_ESP32_BLE"
 VELOCIDAD_INICIAL = 200         # 0-255, igual que el código original del carrito
 
 # --- Puente H L298N (mismos pines que el Carrito_ESP32) ---
@@ -17,13 +17,15 @@ MOTOR_DER_EN, MOTOR_DER_IN3, MOTOR_DER_IN4 = 13, 14, 12     # ENB, IN3, IN4
 MOTOR_IZQ_INVERTIDO = False     # pon True si ese motor gira al revés
 MOTOR_DER_INVERTIDO = False
 
-# --- Bomba de riego (relevador) ---
-PIN_BOMBA = 4                   # antes 13; ahora 13 es ENB del L298N
-BOMBA_ACTIVA_EN_ALTO = False    # muchos módulos de relevador se activan con 0
+# --- Bomba de riego y claxon (mismos pines que Carro/main.py del equipo) ---
+PIN_BOMBA = 16                  # W / w por Bluetooth
+BOMBA_ACTIVA_EN_ALTO = True     # pon False si tu relevador se activa con 0
+PIN_CLAXON = 4                  # V / v por Bluetooth; None si no hay claxon
+CLAXON_ACTIVO_EN_ALTO = True
 
 # --- GPS NEO-6M (TX del GPS -> GPS_RX del ESP32) ---
 GPS_UART = 2
-GPS_RX, GPS_TX = 16, 17
+GPS_RX, GPS_TX = 34, 17         # GPIO16 ahora es la bomba; 34 solo es entrada (sirve para RX)
 GPS_BAUDIOS = 9600
 
 # --- Brújula QMC5883L (GY-271) ---
