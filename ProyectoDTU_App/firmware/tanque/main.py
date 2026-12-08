@@ -2,12 +2,18 @@
 # main.py (tanque) - Medidor de nivel DTU con API local para la app Android
 # Proyecto DTU / ICE Impulsa
 #
-# Sube al ESP32 del tanque: main.py, config.py, wifi.py, servidor_http.py, menu_wifi.py y nube.py (opcional)
+# Sube al ESP32 del tanque: main.py, config.py, wifi.py, servidor_http.py, menu_wifi.py,
+# ble_uart.py y nube.py (opcional)
 #
 # API (puerto 80):
 #   GET  /api/estado   -> nivel, distancia, LEDs, alerta, silenciado, señal
 #   POST /api/control  -> {"accion": "silenciar" | "reactivar" |
 #                                     "probar_buzzer" | "probar_leds"}
+#
+# Bluetooth LE (servicio UART, nombre "DTU_Tanque"), sin necesidad de Wi-Fi:
+#   el tanque manda el mismo JSON de /api/estado cada BLE_INTERVALO_S segundos,
+#   una línea por objeto (termina en "\n"). Órdenes de un carácter:
+#   e = estado ahora · m = silenciar · r = reactivar · b = probar buzzer · l = probar LEDs
 # -------------------------------------------------------------------------
 from machine import Pin, PWM, time_pulse_us
 from time import sleep, sleep_us, ticks_ms, ticks_diff
@@ -23,6 +29,15 @@ try:
     from nube import Nube
 except ImportError:
     Nube = None
+
+try:
+    from ble_uart import BLEUART
+except ImportError:
+    BLEUART = None
+
+import ujson
+
+ORDENES_BLE = {"m": "silenciar", "r": "reactivar", "b": "probar_buzzer", "l": "probar_leds"}
 
 try:
     import config
@@ -111,6 +126,9 @@ class ControladorAgua:
         self.wifi = wifi
         self.servidor = servidor
         self.nube = nube
+        self.ble = None
+        self.ultimo_ble = 0
+        self.ble_cada_ms = int(getattr(config, "BLE_INTERVALO_S", 2) * 1000)
         self.silenciado = False
         self.estado = {"distancia_cm": None, "nivel_porcentaje": None,
                        "leds_encendidos": 0, "alerta": "SIN_LECTURA"}
@@ -185,6 +203,25 @@ class ControladorAgua:
             return 400, {"error": "acción desconocida", "acciones": ["silenciar", "reactivar", "probar_buzzer", "probar_leds"]}
         return 200, {"ok": True, "accion": accion, "silenciado": self.silenciado}
 
+    # ---------------- Bluetooth LE ----------------
+    def atender_ble(self):
+        if self.ble is None:
+            return
+        forzar = False
+        for c in self.ble.leer_comandos():
+            c = c.lower()
+            if c in ORDENES_BLE:
+                self.api_control({"accion": ORDENES_BLE[c]})
+                forzar = True
+            elif c == "e":
+                forzar = True
+        if self.ble.conectado and (forzar or ticks_diff(ticks_ms(), self.ultimo_ble) >= self.ble_cada_ms):
+            self.ultimo_ble = ticks_ms()
+            try:
+                self.ble.enviar_linea(ujson.dumps(self.api_estado(None)[1]))
+            except Exception as e:
+                print("BLE:", e)
+
     # ---------------- ciclo principal ----------------
     def iniciar(self):
         while True:
@@ -206,6 +243,7 @@ class ControladorAgua:
             for _ in range(4):
                 if self.servidor is not None:
                     self.servidor.atender()
+                self.atender_ble()
                 sleep(0.05)
             if self.wifi is not None:
                 conectado = self.wifi.asegurar_conexion()
@@ -241,4 +279,11 @@ if __name__ == "__main__":
                               distancia_lleno=config.DISTANCIA_LLENO,
                               wifi=wifi, servidor=servidor,
                               nube=crear_nube(clave_nube) if wifi is not None else None)
+    if getattr(config, "USAR_BLE", True) and BLEUART is not None:
+        nombre = getattr(config, "BLE_NOMBRE", "DTU_Tanque")
+        try:
+            medidor.ble = BLEUART(nombre)
+            print("BLE listo. En la app: Tanque > Conectar por Bluetooth ('%s')." % nombre)
+        except Exception as e:
+            print("BLE no disponible:", e)
     medidor.iniciar()

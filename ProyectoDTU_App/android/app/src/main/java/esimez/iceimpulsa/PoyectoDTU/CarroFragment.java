@@ -1,9 +1,6 @@
 package esimez.iceimpulsa.PoyectoDTU;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
-import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,7 +15,6 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
 import com.google.android.material.button.MaterialButton;
@@ -42,7 +38,7 @@ import java.util.Map;
  * soltar; la velocidad se manda como 0-9 / q, la bomba como W / w y el claxon como V / v. Si se pierde la
  * conexión BLE el firmware frena el carro.
  */
-public class CarroFragment extends Fragment implements BleCarro.Oyente {
+public class CarroFragment extends Fragment implements BleDTU.Oyente {
 
     private static final long REPETIR_MS = 300;
     private static final long ESTADO_MS = 1500;
@@ -51,7 +47,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
     private TextView txtEstado, txtVelocidad;
     private MaterialSwitch switchRiego;
     private MaterialButton btnBle;
-    private BleCarro ble;
+    private BleDTU ble;
     private boolean modoBle;
     private int velocidad = 70;
     private char ultimaVelocidadBle;
@@ -92,7 +88,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
         btnBle = v.findViewById(R.id.btn_ble_conectar);
         Slider slider = v.findViewById(R.id.slider_velocidad);
         MaterialButtonToggleGroup grupo = v.findViewById(R.id.grupo_conexion);
-        ble = BleCarro.instancia(requireContext());
+        ble = BleDTU.carro(requireContext());
 
         configurarFlecha(v.findViewById(R.id.btn_adelante), "adelante");
         configurarFlecha(v.findViewById(R.id.btn_atras), "atras");
@@ -117,7 +113,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
             if (marcado) cambiarModo(id == R.id.btn_modo_ble);
         });
         btnBle.setOnClickListener(b -> {
-            if (ble.estado() == BleCarro.Estado.DESCONECTADO) conectarBle();
+            if (ble.estado() == BleDTU.Estado.DESCONECTADO) conectarBle();
             else ble.desconectar();
         });
         aplicarModo();
@@ -306,7 +302,9 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
     }
 
     private void mostrarEstado(JSONObject e) {
-        if (!isAdded() || modoBle) return;
+        if (!isAdded()) return;
+        boolean porBluetooth = e.optBoolean("_via_bluetooth");
+        if (modoBle != porBluetooth) return;     // cada modo muestra solo su fuente
         JSONObject gps = e.optJSONObject("gps");
         JSONObject ruta = e.optJSONObject("ruta");
         StringBuilder sb = new StringBuilder();
@@ -321,6 +319,7 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
                     .append(" de ").append(ruta.optInt("total_puntos"));
         }
         if (e.optBoolean("_via_servidor")) sb.append("\n").append(NubeDTU.etiqueta(e));
+        if (porBluetooth) sb.append("\nConectado a ").append(ble.nombreConectado()).append(" por Bluetooth");
         txtEstado.setText(sb.toString());
         actualizandoSwitch = true;
         switchRiego.setChecked(e.optBoolean("riego"));
@@ -338,19 +337,10 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
     }
 
     // ------------------------------------------------------------------ Bluetooth
-    private String[] permisosNecesarios() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            return new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT};
-        }
-        return new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
-    }
-
     private void conectarBle() {
-        for (String p : permisosNecesarios()) {
-            if (ContextCompat.checkSelfPermission(requireContext(), p) != PackageManager.PERMISSION_GRANTED) {
-                pedirPermisosBle.launch(permisosNecesarios());
-                return;
-            }
+        if (!PermisosBle.concedidos(requireContext())) {
+            pedirPermisosBle.launch(PermisosBle.necesarios());
+            return;
         }
         ble.conectar();
     }
@@ -373,21 +363,26 @@ public class CarroFragment extends Fragment implements BleCarro.Oyente {
     }
 
     private void enviarVelocidadBle(boolean forzar) {
-        char c = BleCarro.comandoVelocidad(velocidad);
+        char c = BleDTU.comandoVelocidad(velocidad);
         if ((forzar || c != ultimaVelocidadBle) && ble.conectado() && ble.enviar(c)) {
             ultimaVelocidadBle = c;
         }
     }
 
     @Override
-    public void estado(BleCarro.Estado estado, String detalle) {
+    public void estado(BleDTU.Estado estado, String detalle) {
         if (!isAdded() || !modoBle) return;
         txtEstado.setText(detalle);
-        btnBle.setText(estado == BleCarro.Estado.DESCONECTADO ? R.string.ble_conectar : R.string.ble_desconectar);
-        if (estado == BleCarro.Estado.CONECTADO) {
+        btnBle.setText(estado == BleDTU.Estado.DESCONECTADO ? R.string.ble_conectar : R.string.ble_desconectar);
+        if (estado == BleDTU.Estado.CONECTADO) {
             enviarVelocidadBle(true);           // sincroniza la velocidad del slider con el carro
             enviarBle(switchRiego.isChecked() ? 'W' : 'w');
         }
+    }
+
+    @Override
+    public void lineaJson(JSONObject json) {
+        mostrarEstado(json);                     // estado que manda el carro cada 2 s por Bluetooth
     }
 
     @Override

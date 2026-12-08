@@ -44,4 +44,5 @@ ProyectoDTU_App/
 - Los ESP32 aceptan órdenes de cualquier equipo en la red local, sin contraseña: úsalos solo en redes de confianza.
 
 4. Sube también `firmware/comun/menu_wifi.py`: con Thonny abierto, presiona ENTER al arrancar para elegir la red Wi-Fi y escribir la contraseña sin guardarla (ver `docs/protocolo_json.md`).
-5. *(Opcional)* Para ver el tanque y el carro desde cualquier red, configura el servidor DTU: claves en `config.py` (`NUBE_CLAVE`) y en `local.properties` (`DTU_CLAVE_APP`). Ver `docs/protocolo_json.md` → *Servidor DTU*.
+5. Sin Wi-Fi: el tanque (`DTU_Tanque`) y el carro mandan su estado por Bluetooth; en la app usa *Conectar tanque por Bluetooth* o el modo Bluetooth del carro (sube también `ble_uart.py` al tanque).
+6. *(Opcional)* Para ver el tanque y el carro desde cualquier red, configura el servidor DTU: claves en `config.py` (`NUBE_CLAVE`) y en `local.properties` (`DTU_CLAVE_APP`). Ver `docs/protocolo_json.md` → *Servidor DTU*.

@@ -32,6 +32,7 @@
     <string name="ble_conectar">Conectar Carrito_ESP32</string>
     <string name="claxon">Claxon (mantener)</string>
     <string name="ble_desconectar">Desconectar</string>
+    <string name="ble_conectar_tanque">Conectar tanque por Bluetooth</string>
     <string name="carro_ayuda">Mantén presionada una flecha para moverte. Al soltarla, el carro se detiene. Por Bluetooth el carro también se detiene si se pierde la conexión.</string>
     <string name="borrar_historial">Borrar historial</string>
 </resources>

@@ -19,27 +19,52 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelUuid;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * Conexión Bluetooth LE con el "Carrito_ESP32" (servicio UART de Nordic).
- * La app escribe un carácter por orden en RX: f, b, l, r, s, 0-9, q, W/w (bomba), V/v (claxon).
- * Funciona con firmware/carro/main.py y con Carro/main.py del equipo ("Carrito_ESP32_BLE").
- * El ESP32 responde el mismo carácter por TX (notificación) como confirmación.
+ * Conexión Bluetooth LE (servicio UART de Nordic) con los ESP32 del Proyecto DTU:
+ *  - CARRO ("Carrito_ESP32" / "Carrito_ESP32_BLE"): órdenes de un carácter
+ *    (f, b, l, r, s, 0-9, q, W/w bomba, V/v claxon, e estado) y eco de cada orden.
+ *  - TANQUE ("DTU_Tanque"): órdenes e (estado), m (silenciar), r (reactivar),
+ *    b (probar buzzer), l (probar LEDs).
+ * Ambos mandan su estado como una línea JSON ("{...}\n") partida en trozos; aquí se
+ * une y se entrega completa a Oyente.lineaJson(). Hay una conexión por dispositivo y
+ * sobrevive al cambiar de pestaña.
  *
- * Los permisos (BLUETOOTH_SCAN/CONNECT o ubicación en Android < 12) los pide
- * CarroFragment antes de llamar a conectar().
+ * Los permisos (BLUETOOTH_SCAN/CONNECT o ubicación en Android < 12) los pide la
+ * pantalla antes de llamar a conectar() (ver PermisosBle).
  */
 @SuppressLint("MissingPermission")
-public class BleCarro {
+public class BleDTU {
 
+    public enum Dispositivo {
+        CARRO("el carro", "Carrito_ESP32", "Carrito_ESP32_BLE"),
+        TANQUE("el tanque", "DTU_Tanque");
+
+        final String descripcion;
+        final String[] nombres;
+
+        Dispositivo(String descripcion, String... nombres) {
+            this.descripcion = descripcion;
+            this.nombres = nombres;
+        }
+
+        public String nombre() {
+            return nombres[0];
+        }
+    }
+
+    /** Compatibilidad: nombre del carro. */
     public static final String NOMBRE = "Carrito_ESP32";
-    private static final String[] NOMBRES = {"Carrito_ESP32", "Carrito_ESP32_BLE"};
     private static final UUID SERVICIO = UUID.fromString("6E400001-B5A3-F393-E0A9-E50E24DCCA9E");
     private static final UUID RX = UUID.fromString("6E400002-B5A3-F393-E0A9-E50E24DCCA9E");
     private static final UUID TX = UUID.fromString("6E400003-B5A3-F393-E0A9-E50E24DCCA9E");
@@ -50,28 +75,66 @@ public class BleCarro {
 
     public interface Oyente {
         void estado(Estado estado, String detalle);
+
         void eco(char comando);
+
+        /** Estado completo que manda el ESP32 cada pocos segundos (ya marcado "_via_bluetooth"). */
+        default void lineaJson(JSONObject json) { }
     }
 
-    private static BleCarro instancia;
+    private static final Map<Dispositivo, BleDTU> instancias = new EnumMap<>(Dispositivo.class);
 
     private final Context contexto;
+    private final Dispositivo dispositivo;
+    private final EnsambladorLineas ensamblador = new EnsambladorLineas(new EnsambladorLineas.Salida() {
+        @Override
+        public void eco(char c) {
+            principal.post(() -> {
+                Oyente o = oyente;
+                if (o != null) o.eco(c);
+            });
+        }
+
+        @Override
+        public void linea(String texto) {
+            entregarLinea(texto);
+        }
+    });
     private Oyente oyente;
     private final Handler principal = new Handler(Looper.getMainLooper());
     private BluetoothLeScanner escaner;
     private BluetoothGatt gatt;
     private BluetoothGattCharacteristic rx;
     private Estado estado = Estado.DESCONECTADO;
-    private String nombreConectado = NOMBRE;
+    private String nombreConectado;
 
-    private BleCarro(Context contexto) {
+    private BleDTU(Context contexto, Dispositivo dispositivo) {
         this.contexto = contexto.getApplicationContext();
+        this.dispositivo = dispositivo;
+        this.nombreConectado = dispositivo.nombre();
     }
 
-    /** Una sola conexión para toda la app: sobrevive al cambiar de pestaña. */
-    public static synchronized BleCarro instancia(Context contexto) {
-        if (instancia == null) instancia = new BleCarro(contexto);
-        return instancia;
+    /** Una conexión por dispositivo para toda la app: sobrevive al cambiar de pestaña. */
+    public static synchronized BleDTU de(Context contexto, Dispositivo dispositivo) {
+        BleDTU b = instancias.get(dispositivo);
+        if (b == null) {
+            b = new BleDTU(contexto, dispositivo);
+            instancias.put(dispositivo, b);
+        }
+        return b;
+    }
+
+    public static BleDTU carro(Context contexto) {
+        return de(contexto, Dispositivo.CARRO);
+    }
+
+    public static BleDTU tanque(Context contexto) {
+        return de(contexto, Dispositivo.TANQUE);
+    }
+
+    /** Suelta todas las conexiones (al cerrar la app). */
+    public static synchronized void desconectarTodos() {
+        for (BleDTU b : instancias.values()) b.desconectar();
     }
 
     /** La pantalla visible se registra para recibir avisos (null al salir). */
@@ -99,7 +162,7 @@ public class BleCarro {
         });
     }
 
-    /** Busca el carro por su nombre y se conecta. */
+    /** Busca el dispositivo por su nombre y se conecta. */
     public void conectar() {
         BluetoothManager bm = (BluetoothManager) contexto.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adaptador = bm == null ? null : bm.getAdapter();
@@ -117,22 +180,24 @@ public class BleCarro {
             avisar(Estado.DESCONECTADO, "No se pudo iniciar la búsqueda BLE");
             return;
         }
+        // Solo por nombre: el tanque y el carro anuncian el mismo servicio UART
         List<ScanFilter> filtros = new ArrayList<>();          // los filtros se combinan con "o"
-        for (String n : NOMBRES) filtros.add(new ScanFilter.Builder().setDeviceName(n).build());
-        filtros.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICIO)).build());
+        for (String n : dispositivo.nombres) filtros.add(new ScanFilter.Builder().setDeviceName(n).build());
         ScanSettings ajustes = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
-        avisar(Estado.BUSCANDO, "Buscando " + NOMBRE + "…");
+        avisar(Estado.BUSCANDO, "Buscando " + dispositivo.nombre() + "…");
         escaner.startScan(filtros, ajustes, busqueda);
         principal.postDelayed(tiempoAgotado, TIEMPO_BUSQUEDA_MS);
     }
 
-    private final Runnable tiempoAgotado = () -> {
+    private final Runnable tiempoAgotado = this::busquedaAgotada;
+
+    private void busquedaAgotada() {
         if (estado == Estado.BUSCANDO) {
             detenerBusqueda();
-            avisar(Estado.DESCONECTADO, "No se encontró " + NOMBRE + ". ¿Está encendido y cerca?");
+            avisar(Estado.DESCONECTADO, "No se encontró " + dispositivo.nombre() + ". ¿Está encendido y cerca?");
         }
-    };
+    }
 
     private final ScanCallback busqueda = new ScanCallback() {
         @Override
@@ -141,7 +206,7 @@ public class BleCarro {
             detenerBusqueda();
             BluetoothDevice disp = resultado.getDevice();
             String nombre = resultado.getScanRecord() != null ? resultado.getScanRecord().getDeviceName() : null;
-            nombreConectado = nombre != null ? nombre : NOMBRE;
+            nombreConectado = nombre != null ? nombre : dispositivo.nombre();
             avisar(Estado.CONECTANDO, "Conectando con " + nombreConectado + "…");
             gatt = disp.connectGatt(contexto, false, llamadas, BluetoothDevice.TRANSPORT_LE);
         }
@@ -167,13 +232,19 @@ public class BleCarro {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int nuevoEstado) {
             if (nuevoEstado == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                g.discoverServices();
+                // Paquetes más grandes: el estado JSON llega en 1-2 trozos en vez de ~15
+                if (!g.requestMtu(247)) g.discoverServices();
             } else {
                 rx = null;
                 g.close();
                 if (g == gatt) gatt = null;
-                avisar(Estado.DESCONECTADO, "Carro desconectado");
+                avisar(Estado.DESCONECTADO, "Se desconectó " + dispositivo.descripcion);
             }
+        }
+
+        @Override
+        public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+            g.discoverServices();
         }
 
         @Override
@@ -191,6 +262,7 @@ public class BleCarro {
                 BluetoothGattDescriptor d = tx.getDescriptor(CCCD);
                 if (d != null) escribirDescriptor(g, d);
             }
+            ensamblador.reiniciar();
             avisar(Estado.CONECTADO, "Conectado a " + nombreConectado + " por Bluetooth");
         }
 
@@ -209,14 +281,21 @@ public class BleCarro {
     };
 
     private void entregarEco(byte[] valor) {
-        if (valor == null) return;
-        for (byte b : valor) {
-            char c = (char) b;
-            principal.post(() -> {
-                Oyente o = oyente;
-                if (o != null) o.eco(c);
-            });
+        ensamblador.agregar(valor);
+    }
+
+    private void entregarLinea(String texto) {
+        final JSONObject json;
+        try {
+            json = new JSONObject(texto);
+            json.put("_via_bluetooth", true);
+        } catch (JSONException e) {
+            return;                                 // trozo perdido: se espera la siguiente línea
         }
+        principal.post(() -> {
+            Oyente o = oyente;
+            if (o != null) o.lineaJson(json);
+        });
     }
 
     @SuppressWarnings("deprecation")
@@ -230,7 +309,7 @@ public class BleCarro {
         }
     }
 
-    /** Envía una orden de un carácter (f, b, l, r, s, 0-9, q, W, w, V, v). */
+    /** Envía una orden de un carácter (ver la descripción de la clase). */
     @SuppressWarnings("deprecation")
     public boolean enviar(char comando) {
         BluetoothGatt g = gatt;

@@ -184,3 +184,24 @@ Después pide, opcionalmente, la clave del servidor DTU.
 - Las redes **WPA2-Enterprise** (usuario y contraseña institucional) aparecen marcadas como no compatibles:
   MicroPython no las soporta.
 - Desactívalo con `MENU_WIFI = False` en `config.py`.
+
+## Estado por Bluetooth (sin Wi-Fi)
+
+El tanque (`DTU_Tanque`) y el carro (`Carrito_ESP32`) mandan su estado por Bluetooth LE mientras hay un
+teléfono conectado: el mismo JSON de `GET /api/estado`, una línea por objeto (empieza con `{` y termina en
+`\n`), cada `BLE_INTERVALO_S` segundos (2 por omisión). Va partido según el MTU de la conexión (la app pide
+247; con el mínimo, trozos de 20 bytes) y la app lo une.
+
+| Tanque | Acción |
+|---|---|
+| `e` | manda el estado ahora |
+| `m` / `r` | silenciar / reactivar la alarma |
+| `b` / `l` | probar buzzer / probar LEDs |
+
+El carro acepta además `e` (estado ahora); sus ecos de órdenes siguen siendo un solo carácter.
+
+En la app:
+- **Tanque › Conectar tanque por Bluetooth**: mientras llegan datos por Bluetooth se usan en lugar de la
+  red (leyenda "por Bluetooth (no necesita Wi-Fi)"), se guardan en el historial y los botones de silenciar
+  y probar mandan la orden por Bluetooth. Si dejan de llegar 8 s, vuelve a Wi-Fi local o al servidor.
+- **Carro › Bluetooth › Conectar**: además del control, muestra modo, GPS, rumbo, ruta y bomba.

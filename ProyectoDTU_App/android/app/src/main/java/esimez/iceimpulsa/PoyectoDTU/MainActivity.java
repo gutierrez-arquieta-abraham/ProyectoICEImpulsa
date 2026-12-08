@@ -106,7 +106,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        // Al cerrar la app se suelta la conexión Bluetooth con el carro (el firmware lo frena)
-        if (isFinishing()) BleCarro.instancia(this).desconectar();
+        // Al cerrar la app se sueltan las conexiones Bluetooth (el firmware frena el carro)
+        if (isFinishing()) BleDTU.desconectarTodos();
     }
 }

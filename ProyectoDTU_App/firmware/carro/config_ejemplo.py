@@ -14,6 +14,7 @@ MENU_ESPERA_S = 5
 USAR_WIFI = True                # control por Wi-Fi (API JSON) y envío de rutas
 USAR_BLE = True                 # control remoto por Bluetooth LE (servicio UART)
 BLE_NOMBRE = "Carrito_ESP32"    # la app busca "Carrito_ESP32" o "Carrito_ESP32_BLE"
+BLE_INTERVALO_S = 2             # cada cuántos segundos se manda el estado al teléfono
 VELOCIDAD_INICIAL = 200         # 0-255, igual que el código original del carrito
 
 # --- Puente H L298N (mismos pines que el Carrito_ESP32) ---

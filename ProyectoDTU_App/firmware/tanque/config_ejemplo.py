@@ -10,6 +10,11 @@ PASSWORD = "CONTRASENA_DE_TU_RED"
 MENU_WIFI = True
 MENU_ESPERA_S = 5
 
+# Bluetooth LE: la app ve el tanque sin Wi-Fi (Tanque > Conectar por Bluetooth)
+USAR_BLE = True
+BLE_NOMBRE = "DTU_Tanque"
+BLE_INTERVALO_S = 2       # cada cuántos segundos se manda el estado al teléfono
+
 # Calibración del tanque (cm medidos desde el sensor hasta el agua)
 DISTANCIA_VACIO = 200
 DISTANCIA_LLENO = 15     # > 2 cm por la zona ciega del HC-SR04

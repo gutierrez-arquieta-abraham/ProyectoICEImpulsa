@@ -26,6 +26,10 @@
 #   0-9, q  velocidad (0, 75, 100, 125, 150, 175, 200, 215, 230, 245, 255 de 255)
 #   W bomba encendida · w bomba apagada   (también p / o)
 #   V claxon encendido · v claxon apagado
+#   e estado ahora
+# Mientras hay un teléfono conectado, el carro manda cada BLE_INTERVALO_S el JSON
+# de /api/estado en una línea que empieza con "{" y termina en "\n" (los ecos de
+# las órdenes siguen siendo un solo carácter).
 # (mismo protocolo que Carro/main.py del equipo y las apps tipo "BT RC Car")
 # Por BLE la orden se mantiene hasta recibir "s" o hasta que se desconecta el teléfono.
 # -------------------------------------------------------------------------
@@ -366,6 +370,9 @@ class ControladorCarro:
         self.ultima_orden_manual = 0
         self.en_manual = False
         self.manual_ble = False          # por BLE no aplica el hombre muerto (protocolo f/b/l/r/s)
+        self.ultimo_estado_ble = 0
+        self.estado_ble_cada_ms = int(getattr(config, "BLE_INTERVALO_S", 2) * 1000)
+        self.pedir_estado_ble = False
         self.vel_ble = getattr(config, "VELOCIDAD_INICIAL", 200)   # 0-255
         self.dir_ble = "alto"
         self._cargar_ruta_guardada()
@@ -472,6 +479,9 @@ class ControladorCarro:
     # ---------------- Bluetooth LE ----------------
     def procesar_ble(self, cmd):
         # V/v y W/w distinguen mayúsculas (encender/apagar); el resto no.
+        if cmd in ("e", "E"):
+            self.pedir_estado_ble = True
+            return
         if cmd in ("W", "p", "P"):
             self.bomba.encender()
         elif cmd in ("w", "o", "O"):
@@ -502,6 +512,18 @@ class ControladorCarro:
         self.traccion.direccion(self.dir_ble, self.vel_ble * 100 // 255)
         self.en_manual = self.dir_ble != "alto"
         self.manual_ble = self.en_manual
+
+    def _estado_por_ble(self):
+        if not self.ble.conectado:
+            return
+        if not self.pedir_estado_ble and ticks_diff(ticks_ms(), self.ultimo_estado_ble) < self.estado_ble_cada_ms:
+            return
+        self.pedir_estado_ble = False
+        self.ultimo_estado_ble = ticks_ms()
+        try:
+            self.ble.enviar_linea(ujson.dumps(self.api_estado(None)[1]))
+        except Exception as e:
+            print("BLE:", e)
 
     def frenar_ble(self):
         """Se llama al desconectarse el teléfono: el carro no sigue solo."""
@@ -534,6 +556,7 @@ class ControladorCarro:
             if self.ble is not None:
                 for cmd in self.ble.leer_comandos():
                     self.procesar_ble(cmd)
+                self._estado_por_ble()
             # Hombre muerto: la app repite la orden mientras se mantiene presionado el botón
             if self.en_manual and not self.manual_ble and ticks_diff(ticks_ms(), self.ultima_orden_manual) > self.TIEMPO_HOMBRE_MUERTO_MS:
                 self.traccion.alto()
