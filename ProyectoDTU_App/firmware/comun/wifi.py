@@ -50,7 +50,7 @@ class ConexionWiFi:
             print("Conectando a Wi-Fi: {} (intento {}/{})".format(self.ssid, intento, self.reintentos))
             self._reiniciar_interfaz()
             try:
-                self.wlan.connect(self.ssid, self.password)
+                self.wlan.connect(self.ssid, self.password or None)   # None = red abierta
             except OSError as e:
                 print("Error al iniciar la conexión:", e)
                 sleep(2)

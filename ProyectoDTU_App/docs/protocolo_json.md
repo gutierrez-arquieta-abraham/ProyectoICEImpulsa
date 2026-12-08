@@ -163,3 +163,24 @@ igual; si el servidor no está configurado o no responde, nada cambia.
 - App: en `local.properties` agrega `DTU_CLAVE_APP=<clave>` y recompila. En Tanque y Carro, si no alcanza al
   ESP32 por la red local, muestra el último dato del servidor con la leyenda "Vía servidor · dato de hace …".
 - Ninguna clave va en GitHub (`config.py` y `local.properties` están en `.gitignore`).
+
+## Conectar el Wi-Fi desde la terminal (Thonny, sin guardar credenciales)
+
+Al encender, el tanque y el carro esperan `MENU_ESPERA_S` segundos (5 por omisión). Con el ESP32 conectado
+por cable USB y la terminal de Thonny abierta, presiona **ENTER** y aparece un menú:
+
+1. **Buscar redes**: lista las redes de 2.4 GHz con su señal y tipo; eliges el número y escribes la contraseña.
+2. **Escribir el nombre de la red** (redes ocultas).
+3. **Usar la red de `config.py`** (si tiene una).
+4. **Seguir sin Wi-Fi** (solo Bluetooth / funciones locales).
+
+Después pide, opcionalmente, la clave del servidor DTU.
+
+- Lo que escribes vive **solo en la RAM**: no se guarda en la flash y se borra al reiniciar o quitar la corriente.
+- Thonny muestra la contraseña mientras la tecleas (MicroPython no puede ocultarla); el programa nunca la imprime.
+- Si nadie presiona ENTER (equipo sin computadora), sigue solo con `config.py`; con `SSID` vacío, arranca sin Wi-Fi.
+- Tras conectar, revisa si hay internet: avisa si la red tiene **portal cautivo** (Infinitum Móvil, etc.), donde
+  la red local funciona pero el servidor DTU no.
+- Las redes **WPA2-Enterprise** (usuario y contraseña institucional) aparecen marcadas como no compatibles:
+  MicroPython no las soporta.
+- Desactívalo con `MENU_WIFI = False` en `config.py`.

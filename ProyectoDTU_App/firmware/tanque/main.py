@@ -2,7 +2,7 @@
 # main.py (tanque) - Medidor de nivel DTU con API local para la app Android
 # Proyecto DTU / ICE Impulsa
 #
-# Sube al ESP32 del tanque: main.py, config.py, wifi.py, servidor_http.py y nube.py (opcional)
+# Sube al ESP32 del tanque: main.py, config.py, wifi.py, servidor_http.py, menu_wifi.py y nube.py (opcional)
 #
 # API (puerto 80):
 #   GET  /api/estado   -> nivel, distancia, LEDs, alerta, silenciado, señal
@@ -12,6 +12,11 @@
 from machine import Pin, PWM, time_pulse_us
 from time import sleep, sleep_us, ticks_ms, ticks_diff
 from wifi import ConexionWiFi
+
+try:
+    import menu_wifi
+except ImportError:
+    menu_wifi = None
 from servidor_http import ServidorHTTP
 
 try:
@@ -80,9 +85,10 @@ class SensorAgua:
         return (duracion * 0.0343) / 2
 
 
-def crear_nube():
-    """Cliente del servidor DTU, o None si no está configurado (todo lo local sigue igual)."""
-    clave = getattr(config, "NUBE_CLAVE", "")
+def crear_nube(clave=None):
+    """Cliente del servidor DTU, o None si no está configurado (todo lo local sigue igual).
+    clave: la escrita en el menú de la terminal (solo RAM); si no, la de config.py."""
+    clave = clave or getattr(config, "NUBE_CLAVE", "")
     if not clave or Nube is None:
         return None
     try:
@@ -215,14 +221,24 @@ if __name__ == "__main__":
     buzzer = Buzzer(25)
     sensor = SensorAgua(23, 22)
 
-    wifi = ConexionWiFi(config.SSID, config.PASSWORD, nombre_equipo="dtu-tanque")
+    # Menú por la terminal de Thonny (cable USB): credenciales solo en RAM.
+    # Si nadie escribe en MENU_ESPERA_S segundos, se usa config.py.
+    eleccion = menu_wifi.preguntar(config, "dtu-tanque", pedir_clave_nube=True) if menu_wifi else None
+    wifi = None
     servidor = None
-    if wifi.conectar():
+    if eleccion is None:
+        if getattr(config, "SSID", ""):
+            wifi = ConexionWiFi(config.SSID, getattr(config, "PASSWORD", ""), nombre_equipo="dtu-tanque")
+    elif eleccion["usar_wifi"]:
+        wifi = eleccion["wifi"]
+    if wifi is not None and wifi.conectar():
         servidor = ServidorHTTP(80)
         print("En la app, IP del tanque:", wifi.ip())
+    clave_nube = eleccion["nube_clave"] if eleccion else None
 
     medidor = ControladorAgua(sensor, leds, buzzer,
                               distancia_vacio=config.DISTANCIA_VACIO,
                               distancia_lleno=config.DISTANCIA_LLENO,
-                              wifi=wifi, servidor=servidor, nube=crear_nube())
+                              wifi=wifi, servidor=servidor,
+                              nube=crear_nube(clave_nube) if wifi is not None else None)
     medidor.iniciar()

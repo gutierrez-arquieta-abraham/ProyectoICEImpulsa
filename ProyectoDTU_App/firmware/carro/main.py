@@ -3,7 +3,7 @@
 # y seguimiento de rutas recibidas como objetos JSON desde la app Android.
 # Proyecto DTU / ICE Impulsa
 #
-# Sube al ESP32 del carro: main.py, config.py, wifi.py, servidor_http.py, ble_uart.py y nube.py
+# Sube al ESP32 del carro: main.py, config.py, wifi.py, servidor_http.py, ble_uart.py, menu_wifi.py y nube.py
 #
 # Hardware supuesto (cambia los pines en config.py):
 #   - Puente H L298N para dos motores DC (tracción diferencial)
@@ -34,6 +34,11 @@ from time import sleep, ticks_ms, ticks_diff
 import math
 import ujson
 from wifi import ConexionWiFi
+
+try:
+    import menu_wifi
+except ImportError:
+    menu_wifi = None
 from servidor_http import ServidorHTTP
 
 try:
@@ -556,16 +561,25 @@ if __name__ == "__main__":
 
     wifi = None
     servidor = None
+    clave_nube = getattr(config, "NUBE_CLAVE", "")
     if getattr(config, "USAR_WIFI", True):
-        wifi = ConexionWiFi(config.SSID, config.PASSWORD, nombre_equipo="dtu-carro")
-        if wifi.conectar():
+        # Menú por la terminal de Thonny (cable USB): credenciales solo en RAM.
+        # Si nadie escribe en MENU_ESPERA_S segundos, se usa config.py.
+        eleccion = menu_wifi.preguntar(config, "dtu-carro", pedir_clave_nube=True) if menu_wifi else None
+        if eleccion is None:
+            if getattr(config, "SSID", ""):
+                wifi = ConexionWiFi(config.SSID, getattr(config, "PASSWORD", ""), nombre_equipo="dtu-carro")
+        else:
+            wifi = eleccion["wifi"] if eleccion["usar_wifi"] else None
+            clave_nube = eleccion["nube_clave"] or clave_nube
+        if wifi is not None and wifi.conectar():
             servidor = ServidorHTTP(80)
             print("En la app, IP del carro:", wifi.ip())
 
     nube = None
-    if wifi is not None and getattr(config, "NUBE_CLAVE", "") and Nube is not None:
+    if wifi is not None and clave_nube and Nube is not None:
         try:
-            nube = Nube(config.NUBE_URL, config.NUBE_ID, config.NUBE_CLAVE,
+            nube = Nube(config.NUBE_URL, config.NUBE_ID, clave_nube,
                         getattr(config, "NUBE_INTERVALO_S", 30),
                         getattr(config, "NUBE_EXIGIR_CERTIFICADO", True))
         except Exception as e:
